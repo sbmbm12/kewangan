@@ -129,16 +129,23 @@ function home(){
 function trans(){
  const list=D.tx.filter(t=>inRange(t.date)).sort((a,b)=>b.date.localeCompare(a.date));
  const btn=(l,f)=>`<button onclick="${f}">${l}</button> `;
- $('app').innerHTML=form('Rekod transaksi',sel('type','Jenis',same(['Jualan','Pembelian','Perbelanjaan']))+`<input id="date" type="date" value="${D.today}">`+
+ $('app').innerHTML=form('Rekod transaksi',sel('type','Jenis',same(['Jualan','Pembelian','Perbelanjaan']),'onchange="cats();fill()"')+`<input id="date" type="date" value="${D.today}">`+
  `<input id="party" list="names" placeholder="Pelanggan / pembekal / kategori"><datalist id="names">${D.contacts.map(c=>`<option value="${esc(c.Nama)}">`).join('')}</datalist>`+
  sel('product','Produk',[['','Tanpa produk stok'],...D.products.map(x=>[x.ID,x.Nama])],'onchange="fill()"')+`<input id="qty" type="number" min="1" value="1" aria-label="Kuantiti" oninput="fill()">`+
- inp('note','Butiran')+inp('amount','Jumlah (RM)','number')+sel('method','Kaedah',same(['Tunai','Pemindahan bank','DuitNow QR','Kad','E-wallet','Kredit']))+
+ sel('note','Butiran',[],'onchange="newCat()"')+inp('amount','Jumlah (RM)','number')+sel('method','Kaedah',same(['Tunai','Pemindahan bank','DuitNow QR','Kad','E-wallet','Kredit']))+
  sel('status','Status',same(['Dibayar','Belum Dibayar']))+accounts('account'),'Simpan transaksi','save()')+range()+
  `<section><p>Akaun untuk bayaran: ${accounts('payacc')}</p><button onclick="csv()">Muat turun CSV</button>`+
- table(['Tarikh','Jenis','Pihak','Butiran','Jumlah','Baki','Status','Tindakan'],list.map(t=>{const id=esc(t.id);return [t.date,t.type,esc(t.party),esc(t.item?t.item.name+' x '+t.item.qty:t.note),rm(t.amount),rm(t.amount-t.paid),t.status,
+ table(['Tarikh','Jenis','Pihak','Butiran','Jumlah','Baki','Status','Tindakan'],list.map(t=>{const id=esc(t.id);return [t.date,t.type,esc(t.party),esc(t.item?(t.note?t.note+' - ':'')+t.item.name+' x '+t.item.qty:t.note),rm(t.amount),rm(t.amount-t.paid),t.status,
  (t.paid<t.amount?btn('Bayar',`pay('${id}',${(t.amount-t.paid).toFixed(2)})`):'')+(t.type=='Jualan'?btn('Invois PDF',`api('invoice',{id:'${id}'},download)`):'')+
  `<label>Resit <input type="file" accept="image/png,image/jpeg,application/pdf" onchange="upload('${id}',this.files[0])"></label> `+
- t.docs.map(d=>btn(esc(d.name),`api('file',{doc:'${esc(d.id)}'},download)`)).join('')+(D.me.sup?btn('Batal',`act('void','${id}')`):'')]}))+'</section>'}
+ t.docs.map(d=>btn(esc(d.name),`api('file',{doc:'${esc(d.id)}'},download)`)).join('')+(D.me.sup?btn('Batal',`act('void','${id}')`):'')]}))+'</section>';cats()}
+function cats(pick=''){
+ const names=D.categories.filter(c=>c.Jenis==val('type')).map(c=>String(c.Nama));
+ $('note').innerHTML=[['','Pilih butiran'],...same(names),['+','+ Tambah butiran baharu']].map(x=>`<option value="${esc(x[0])}">${esc(x[1])}</option>`).join('');
+ $('note').value=names.find(n=>n.toLowerCase()==pick.toLowerCase())||''}
+function newCat(){if(val('note')!='+')return;const name=(prompt('Nama butiran baharu')||'').trim().slice(0,60),kind=val('type');
+ if(!name)return cats();
+ $('note').value='';run('api',[token,'category',{kind,name}],r=>{D=r;cats(name);say('Butiran ditambah')})}
 function fill(){const x=D.products.find(p=>p.ID==val('product'));if(x)$('amount').value=(val('qty')*(val('type')=='Jualan'?x.HargaJual:x.HargaKos)).toFixed(2)}
 function save(){pending=pending||Date.now()+'-'+Math.random().toString(36).slice(2,10);
  const d={id:pending};['type','date','party','product','qty','note','amount','method','status','account'].forEach(k=>d[k]=val(k));
