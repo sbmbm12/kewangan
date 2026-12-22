@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ms"><head><meta charset="utf-8"><base target="_top">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#10264a;--blue:#1f5fbf;--bg:#eef1f5;--line:#d5dbe5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--navy);font:15px/1.5 'IBM Plex Sans',sans-serif}
+header{background:var(--navy);color:#fff;padding:12px 16px;display:flex;gap:10px;align-items:center}
+header img{height:40px;background:#fff;border-radius:4px}header b{flex:1}
+nav{display:flex;overflow-x:auto;background:#fff;border-bottom:1px solid var(--line)}
+nav button{background:none;color:var(--navy);border-radius:0}nav button.on{border-bottom:3px solid var(--blue)}
+main{max-width:960px;margin:auto;padding:16px}
+section{background:#fff;border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:14px}
+input,select,button{font:inherit;padding:9px;border-radius:4px;border:1px solid var(--line);max-width:100%}
+button{background:var(--blue);color:#fff;border:0;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.ledger div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:7px 0;font-variant-numeric:tabular-nums}
+.ledger div:last-child{border-bottom:4px double var(--navy);font-weight:600;font-size:20px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{padding:7px;border-bottom:1px solid var(--line);text-align:left}
+#msg{position:fixed;bottom:12px;left:12px;right:12px;background:var(--navy);color:#fff;padding:12px;border-radius:6px;display:none}
+</style></head><body>
+<header><img id="logo" hidden alt="Logo"><b id="biz">Sistem Kewangan Perniagaan</b><button id="out" hidden onclick="logout()">Log keluar</button></header>
+<nav id="nav" hidden></nav><main id="app"></main><div id="msg" role="status"></div>
+<script>
+let token='',D,page='Ringkasan',from='',to='';
+const $=id=>document.getElementById(id),val=id=>$(id).value;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rm=n=>'RM '+n.toLocaleString('ms-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+function say(t){$('msg').textContent=t;$('msg').style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>$('msg').style.display='none',15000)}
+let busy=false;
+function run(fn,args,ok){
+ clearTimeout(say.t);
+ if(busy)return;busy=true;document.body.style.cursor='wait';$('msg').textContent='Sila tunggu...';$('msg').style.display='block';
+ google.script.run.withSuccessHandler(r=>{busy=false;document.body.style.cursor='';$('msg').style.display='none';ok(r)})
+ .withFailureHandler(e=>{busy=false;document.body.style.cursor='';$('msg').style.display='none';if(e.message.includes('SESI_TAMAT'))return location_();say(e.message.replace('Error: ',''))})[fn](...args)}
+const api=(a,d,done)=>run('api',[token,a,d||{}],r=>{if(r&&r.settings){D=r;render()}done&&done(r)});
+function location_(){token='';D=null;$('nav').hidden=$('out').hidden=true;
+ $('app').innerHTML=`<section><h2>Log masuk</h2><div class="grid"><input id="u" placeholder="Username" aria-label="Username"><input id="p" type="password" placeholder="Kata laluan" aria-label="Kata laluan"><button onclick="signin()">Log masuk</button></div></section>`}
+function signin(){run('login',[val('u'),val('p')],r=>{token=r.token;api('load')})}
+function logout(){api('logout',{},location_)}
+function go(p){page=p;render()}
+const sum=a=>a.reduce((s,t)=>s+Math.round(t.amount*100),0)/100;
+const inRange=d=>d>=from&&d<=to;
+function render(){
+ const s=D.settings;$('biz').textContent=s.name||'Sistem Kewangan Perniagaan';
+ $('logo').hidden=!s.logo;if(s.logo)$('logo').src=s.logo;
+ if(!from){from=D.today.slice(0,8)+'01';to=D.today}
+ $('nav').hidden=$('out').hidden=false;
+ $('nav').innerHTML=['Ringkasan','Transaksi','Tetapan'].map(p=>`<button class="${p==page?'on':''}" onclick="go('${p}')">${p}</button>`).join('');
+ ({Ringkasan:home,Transaksi:trans,Tetapan:setting})[page]()}
+const range=()=>`<p>Dari <input type="date" value="${from}" onchange="from=this.value;render()"> hingga <input type="date" value="${to}" onchange="to=this.value;render()"></p>`;
+const ledger=r=>'<div class="ledger">'+r.map(x=>`<div><span>${x[0]}</span><span>${rm(x[1])}</span></div>`).join('')+'</div>';
+function home(){
+ const p=D.tx.filter(t=>inRange(t.date)),k=(a,y)=>sum(a.filter(t=>t.type==y));
+ const paid=D.tx.filter(t=>t.status=='Dibayar'),flow=paid.filter(t=>inRange(t.paidDate));
+ const unpaid=D.tx.filter(t=>t.status!='Dibayar');
+ const j=k(p,'Jualan'),b=k(p,'Pembelian'),e=k(p,'Perbelanjaan');
+ const inn=k(flow,'Jualan'),outt=sum(flow.filter(t=>t.type!='Jualan'));
+ const months={};D.tx.filter(t=>t.type=='Jualan').forEach(t=>{const m=t.date.slice(0,7);months[m]=(months[m]||0)+t.amount});
+ const keys=Object.keys(months).sort().slice(-6),max=Math.max(1,...keys.map(m=>months[m]));
+ $('app').innerHTML=range()+`<section><h3>Untung rugi (akruan)</h3>${ledger([['Jualan',j],['Tolak pembelian',b],['Tolak perbelanjaan',e],['Anggaran untung bersih',j-b-e]])}</section>
+ <section><h3>Aliran tunai dan bank</h3>${ledger([['Wang masuk',inn],['Wang keluar',outt],['Aliran bersih',inn-outt]])}</section>
+ <section><h3>Kedudukan semasa</h3>${ledger([['Hutang pelanggan',k(unpaid,'Jualan')],['Hutang pembekal dan bil',sum(unpaid.filter(t=>t.type!='Jualan'))],['Baki direkod (bukan baki bank sebenar)',k(paid,'Jualan')-sum(paid.filter(t=>t.type!='Jualan'))]])}</section>
+ <section><h3>Jualan bulanan</h3>${keys.map(m=>`<div>${m}: ${rm(months[m])}<div style="height:10px;background:var(--blue);width:${months[m]/max*100}%"></div></div>`).join('')||'Belum ada jualan. Rekod di tab Transaksi.'}</section>`}
+function trans(){
+ const list=D.tx.filter(t=>inRange(t.date)).sort((a,b)=>b.date.localeCompare(a.date));
+ const opt=a=>a.map(x=>`<option>${x}</option>`).join('');
+ $('app').innerHTML=`<section><h3>Rekod transaksi</h3><div class="grid">
+ <select id="type">${opt(['Jualan','Pembelian','Perbelanjaan'])}</select><input id="date" type="date" value="${D.today}">
+ <input id="party" placeholder="Pelanggan / pembekal / kategori"><input id="note" placeholder="Butiran">
+ <input id="amount" type="number" min="0.01" step="0.01" placeholder="Jumlah (RM)">
+ <select id="method">${opt(['Tunai','Pemindahan bank','DuitNow QR','Kad','E-wallet','Kredit'])}</select>
+ <select id="status">${opt(['Dibayar','Belum Dibayar'])}</select><button onclick="save()">Simpan transaksi</button></div></section>
+ ${range()}<section><button onclick="csv()">Muat turun CSV</button><div class="scroll"><table><tr><th>Tarikh<th>Jenis<th>Pihak<th>Butiran<th>Jumlah<th>Status<th></tr>
+ ${list.map(t=>`<tr><td>${t.date}<td>${t.type}<td>${esc(t.party)}<td>${esc(t.note)}<td>${rm(t.amount)}<td>${t.status}<td>${t.status!='Dibayar'?`<button onclick="act('paid','${esc(t.id)}')">Tanda dibayar</button> `:''}${D.me.sup?`<button onclick="act('void','${esc(t.id)}')">Batal</button>`:''}`).join('')}</table></div></section>`}
+let pending='';
+function save(){pending=pending||Date.now()+'-'+Math.random().toString(36).slice(2,10);
+ api('add',{id:pending,type:val('type'),date:val('date'),party:val('party'),note:val('note'),amount:val('amount'),method:val('method'),status:val('method')=='Kredit'?'Belum Dibayar':val('status')},()=>{pending='';say('Transaksi disimpan')})}
+function act(a,id){if(confirm(a=='void'?'Batalkan transaksi ini?':'Tanda sudah dibayar?'))api(a,{id},()=>say('Dikemas kini'))}
+function csv(){
+ const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+ const rows=[['Tarikh','Jenis','Pihak','Butiran','Kaedah','Jumlah','Status']].concat(D.tx.filter(t=>inRange(t.date)).map(t=>[t.date,t.type,t.party,t.note,t.method,t.amount,t.status]));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='transaksi.csv';a.click()}
+let logoData='';
+function setting(){
+ const s=D.settings;logoData=s.logo||'';
+ const f=(id,l,v)=>`<label>${l}<br><input id="${id}" value="${esc(v)}" style="width:100%"></label>`;
+ $('app').innerHTML=(D.me.sup?`<section><h3>Maklumat perniagaan</h3><div class="grid">${f('name','Nama perniagaan',s.name)}${f('address','Alamat',s.address)}${f('phone','Telefon',s.phone)}${f('email','Emel',s.email)}
+ <label>Logo (PNG/JPG)<br><input type="file" accept="image/png,image/jpeg" onchange="pick(this.files[0])"></label></div><p><button onclick="saveSet()">Simpan tetapan</button></p></section>
+ <section><h3>Akaun Admin</h3><div class="grid"><input id="nu" placeholder="Username baharu"><input id="np" type="password" placeholder="Kata laluan (min 8)"><button onclick="api('user',{username:val('nu'),password:val('np')},()=>say('Admin dicipta'))">Cipta Admin</button></div>
+ ${D.users.map(u=>`<p>${esc(u.name)} (${u.active=='YA'?'aktif':'tidak aktif'}) <button onclick="api('toggle',{username:'${esc(u.name)}'})">${u.active=='YA'?'Nyahaktif':'Aktifkan'}</button></p>`).join('')}</section>`:'')+
+ `<section><h3>Tukar kata laluan</h3><div class="grid"><input id="old" type="password" placeholder="Kata laluan lama"><input id="new" type="password" placeholder="Kata laluan baharu"><button onclick="api('password',{old:val('old'),password:val('new')},()=>say('Kata laluan ditukar'))">Tukar kata laluan</button></div></section>`}
+function pick(file){if(!file)return;const img=new Image();img.onload=()=>{
+ const k=Math.min(1,160/Math.max(img.width,img.height)),c=document.createElement('canvas');
+ c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ logoData=c.toDataURL('image/png');if(logoData.length>=49000)logoData=c.toDataURL('image/jpeg',.8);say('Logo sedia. Tekan Simpan tetapan.')};
+ img.src=URL.createObjectURL(file)}
+function saveSet(){api('settings',{name:val('name'),address:val('address'),phone:val('phone'),email:val('email'),logo:logoData},()=>say('Tetapan disimpan'))}
+location_();
+</script><?!= HtmlService.createHtmlOutputFromFile('ModulUI').getContent() ?></body></html>
